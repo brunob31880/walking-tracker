@@ -1,0 +1,31 @@
+# Node / Svelte
+node_modules/
+.svelte-kit/
+.vite/
+dist/
+build/
+*.log
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+.env
+.env.*
+!infrastructure/env/.env.example
+!frontend/.env.example
+!backend/.env.example
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Generated
+coverage/
+frontend/static/build/

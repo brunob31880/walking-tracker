@@ -1,0 +1,288 @@
+openapi: 3.1.0
+info:
+  title: Walking Tracker API
+  version: 0.1.0
+servers:
+  - url: https://api.example.com
+    description: Production (Railway/Render)
+  - url: http://localhost:8000
+    description: Local development
+components:
+  securitySchemes:
+    supabaseAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    HealthProfile:
+      type: object
+      required: [weightKg, heightCm, birthdate, biologicalSex, fitnessLevel, goals]
+      properties:
+        weightKg:
+          type: number
+          format: float
+          minimum: 30
+          maximum: 250
+        heightCm:
+          type: number
+          format: float
+          minimum: 100
+          maximum: 220
+        birthdate:
+          type: string
+          format: date
+        biologicalSex:
+          type: string
+          enum: [female, male, other, prefer_not]
+        fitnessLevel:
+          type: string
+          enum: [beginner, intermediate, advanced]
+        goals:
+          type: object
+    PlanVersion:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        schedule:
+          type: object
+        intensity:
+          type: string
+          enum: [low, moderate, high]
+        status:
+          type: string
+          enum: [active, superseded]
+    WalkSession:
+      type: object
+      required: [startedAt, source]
+      properties:
+        id:
+          type: string
+          format: uuid
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        durationMin:
+          type: number
+        distanceKm:
+          type: number
+        steps:
+          type: integer
+        calories:
+          type: integer
+        intensity:
+          type: string
+          enum: [low, moderate, vigorous]
+        source:
+          type: string
+          enum: [gps, manual, synced_offline]
+        syncStatus:
+          type: string
+          enum: [pending, synced, error]
+        rawTrace:
+          type: object
+    BadgeGrant:
+      type: object
+      properties:
+        badgeId:
+          type: string
+        earnedAt:
+          type: string
+          format: date-time
+        progressPct:
+          type: number
+security:
+  - supabaseAuth: []
+paths:
+  /v1/profiles/me:
+    get:
+      summary: Retrieve authenticated user's health profile
+      responses:
+        '200':
+          description: Profile found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthProfile'
+    put:
+      summary: Upsert health profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HealthProfile'
+      responses:
+        '200': { description: Profile updated }
+  /v1/plans/current:
+    get:
+      summary: Get active walking plan
+      responses:
+        '200':
+          description: Active plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanVersion'
+    post:
+      summary: Force recalculation using latest profile/metrics
+      responses:
+        '202': { description: Recalculation queued }
+  /v1/sessions:
+    post:
+      summary: Create a session record (online or synced from offline queue)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalkSession'
+      responses:
+        '201': { description: Session created }
+    get:
+      summary: List sessions with pagination filters
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Session list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WalkSession'
+  /v1/sessions/{sessionId}:
+    patch:
+      summary: Update sync status or corrections
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                syncStatus:
+                  type: string
+                  enum: [pending, synced, error]
+      responses:
+        '200': { description: Session updated }
+  /v1/dashboard/stats:
+    get:
+      summary: Aggregate KPIs for the dashboard
+      parameters:
+        - name: range
+          in: query
+          schema:
+            type: string
+            enum: [7d, 30d, 90d]
+      responses:
+        '200':
+          description: Stats payload compatible with Chart.js
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  distanceTrend:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date:
+                          type: string
+                          format: date
+                        distanceKm:
+                          type: number
+                  adherenceRate:
+                    type: number
+  /v1/badges:
+    get:
+      summary: List earned badges + upcoming milestones
+      responses:
+        '200':
+          description: Badge list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  earned:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BadgeGrant'
+                  upcoming:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BadgeGrant'
+  /v1/reminders:
+    get:
+      summary: Retrieve reminder schedule
+      responses:
+        '200':
+          description: Reminder list
+    post:
+      summary: Snooze or cancel a reminder (used by notification actions)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reminderId, action]
+              properties:
+                reminderId:
+                  type: string
+                  format: uuid
+                action:
+                  type: string
+                  enum: [snooze, cancel]
+                snoozedUntil:
+                  type: string
+                  format: date-time
+      responses:
+        '200': { description: Reminder updated }
+  /v1/export:
+    post:
+      summary: Request export of activity data
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format]
+              properties:
+                format:
+                  type: string
+                  enum: [csv, pdf]
+      responses:
+        '202': { description: Export enqueued }
+    get:
+      summary: Check latest export status
+      responses:
+        '200': { description: Export status payload }
